@@ -414,10 +414,19 @@ def test_jcampdx_xyw_and_xym_tables():
     data = _read_peaktable("(XYW..XYW)", "15,420,1,16,1201,2\n")
     assert np.allclose(data[0], [[15, 420, 1], [16, 1201, 2]])
 
-    # the multiplicity is text: X and Y are returned, with a warning
-    with pytest.warns(UserWarning, match="only the XY values"):
-        data = _read_peaktable("(XYM..XYM)", "15.0,420,S 16.0,1201,D\n")
-    assert np.allclose(data[0], [[15, 420], [16, 1201]])
+    # the multiplicity is text, kept in the third column of an object array
+    data = _read_peaktable("(XYM .. XYM)", "1,2,S; 4,5,D\n")
+    assert data.shape == (1, 2, 3)
+    assert data.dtype == object
+    assert np.allclose(data[0, :, :2].astype(float), [[1, 2], [4, 5]])
+    assert list(data[0, :, 2]) == ["S", "D"]
+
+    # "?" marks an unavailable value and becomes NaN; the table still parses
+    data = _read_peaktable("(XYW .. XYW)", "1,2,?; 4,5,0.25\n")
+    assert data.shape == (1, 2, 3)
+    assert data.dtype == np.float64
+    assert np.allclose(data[0], [[1, 2, np.nan], [4, 5, 0.25]],
+                       equal_nan=True)
 
     # semicolon-separated pairs, with one ending the line
     data = _read_peaktable("(XY..XY)", "12.5,300.0;13.5,410.0;\n")

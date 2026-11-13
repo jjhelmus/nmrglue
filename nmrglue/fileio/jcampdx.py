@@ -452,18 +452,18 @@ def _parse_xy_xy(datalines, headerline="(XY..XY)"):
     values per tuple, and values are separated by commas or blanks. A
     semicolon may close a tuple, and a tuple may continue on the next line.
 
-    Returns one row per tuple holding its numeric values (X, Y and W, the
-    peak width). M, a multiplicity such as S or D, is text and is not
-    returned. Returns None if a semicolon falls inside a tuple or the data
-    does not end on a whole tuple.
+    Returns an array of shape (1, N, number of symbols), one row per tuple.
+    X, Y and W (the peak width) are numbers. Other symbols, such as M (the
+    peak multiplicity, e.g. S or D), are kept as text, and the array then
+    has dtype object. A value given as "?", which JCAMP-DX uses for an
+    unavailable value, becomes NaN. Returns None if a semicolon falls inside
+    a tuple, the data does not end on a whole tuple, or a numeric value
+    cannot be read.
     '''
     match = _TUPLE_HEADER_RE.match(headerline.strip().upper())
     symbols = match.group(1) if match else "XY"
     size = len(symbols)
-    numeric = [i for i, symbol in enumerate(symbols) if symbol in "XYW"]
-    if len(numeric) < size:
-        warn("(%s..%s): only the %s values are returned"
-             % (symbols, symbols, "".join(symbols[i] for i in numeric)))
+    numeric = [symbol in "XYW" for symbol in symbols]
 
     pts = []
     values = []
@@ -477,7 +477,9 @@ def _parse_xy_xy(datalines, headerline="(XY..XY)"):
         values.append(token)
         if len(values) == size:
             try:
-                pts.append([float(values[i]) for i in numeric])
+                pts.append([np.nan if value == "?"
+                            else float(value) if is_number else value
+                            for value, is_number in zip(values, numeric)])
             except ValueError:
                 warn("(%s..%s): could not parse values: %s"
                      % (symbols, symbols, ",".join(values)))
@@ -487,7 +489,8 @@ def _parse_xy_xy(datalines, headerline="(XY..XY)"):
         warn("(%s..%s): data does not hold whole tuples: %s"
              % (symbols, symbols, ",".join(values)))
         return None
-    return [pts]
+    has_text = any(isinstance(value, str) for row in pts for value in row)
+    return np.array([pts], dtype=object if has_text else "float64")
 
 
 def _parse_data(datastring):
@@ -525,7 +528,9 @@ def _parse_data(datastring):
         return None
     if data is None:
         return None
-    return np.asarray(data, dtype="float64"), datatype
+    if not (isinstance(data, np.ndarray) and data.dtype == object):
+        data = np.asarray(data, dtype="float64")
+    return data, datatype
 
 
 def get_is_ntuples(dic):
