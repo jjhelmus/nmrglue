@@ -1765,7 +1765,7 @@ class bruker_nd(fileiobase.data_nd):
         if self.cplex:
             self.dtype = np.dtype("complex128")
         else:
-            self.dtype = np.dtype("int32")
+            self.dtype = np.dtype("float64" if isfloat else "int32")
 
         self.__setdimandshape__()   # set ndim and shape attributes
 
@@ -1797,6 +1797,7 @@ class bruker_nd(fileiobase.data_nd):
         # create an empty array to store the selected slices
         out = np.empty(tuple(osize), dtype=self.dtype)
 
+        word_bytes = 8 if self.isfloat else 4
         with open(self.filename, 'rb') as f:
 
             # read in the data trace by trace
@@ -1807,12 +1808,12 @@ class bruker_nd(fileiobase.data_nd):
 
                 # seek to the correct place in the file
                 if self.cplex:
-                    ts = ntrace * lfshape * 2 * 4
+                    ts = ntrace * lfshape * 2 * word_bytes
                     f.seek(ts)
                     trace = get_trace(f, lfshape * 2, self.big, self.isfloat)
                     trace = complexify_data(trace)
                 else:
-                    ts = ntrace * lfshape * 2
+                    ts = ntrace * lfshape * word_bytes
                     f.seek(ts)
                     trace = get_trace(f, lfshape, self.big, self.isfloat)
 
