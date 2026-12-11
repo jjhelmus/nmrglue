@@ -24,7 +24,6 @@ NotImplemented exception:
     * ebs      EBS Reconstruction
     * mem      Maximum Entropy
     * ml       Maximum likelihood frequency
-    * poly     Polynomail baseline correction
     * xyz2zyx  3D matrix transpose
     * ztp      3D matrix transpose
 
@@ -3277,11 +3276,50 @@ def ml(dic, data):
     raise NotImplementedError
 
 
-def poly(dic, data):
+def poly(dic, data, ord=4, time=False, window=8, frac=0.3, nc=1.5):
     """
-    Polynomial Baseline Correction
+    Polynomial baseline correction or time domain solvent subtraction
+
+    Parameters
+    ----------
+    dic : dict
+        Dictionary of NMRPipe parameters.
+    data : ndarray
+        Array of NMR data.
+    ord : int
+        Polynomial order.
+    time : bool
+        True to fit and subtract a polynomial from all points of time domain
+        data (solvent subtraction), False for frequency domain baseline
+        correction with automatic baseline detection.
+    window : int
+        Section width in points used for baseline detection.
+    frac : float
+        Fraction of the smallest intensities used to estimate the noise.
+    nc : float
+        Noise multiple used as the baseline classification threshold.
+
+    Returns
+    -------
+    ndic : dict
+        Dictionary of updated NMRPipe parameters.
+    ndata : ndarray
+        Array of NMR data with the polynomial subtracted.
+
+    Notes
+    -----
+    Only the automatic baseline mode is implemented; NMRPipe's explicit
+    node lists and region options are not. See :py:func:`proc_bl.poly_fd`
+    and :py:func:`proc_bl.poly_td`.
+
     """
-    raise NotImplementedError
+    if time:
+        data = proc_bl.poly_td(data, order=ord)
+    else:
+        data = proc_bl.poly_fd(data, order=ord, sw=window, frac=frac,
+                               thres=nc)
+    dic = update_minmax(dic, data)
+    return dic, data
 
 
 def xyz2zyx(dic, data):

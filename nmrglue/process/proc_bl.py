@@ -7,6 +7,7 @@ import numpy as np
 import scipy
 import scipy.ndimage
 import scipy.signal
+import scipy.special
 from scipy.interpolate import InterpolatedUnivariateSpline
 from itertools import groupby
 from operator import itemgetter
@@ -364,61 +365,105 @@ def sol_gaussian(data, w=16, mode='same'):
     return sol_general(data, filter, w=w, mode=mode)
 
 
-# Polynomial Solvent Subtraction
-def poly_td(data):
+# Polynomial baseline correction and solvent subtraction
+def _poly_fit_eval(y, order, mask=None):
     """
-    Polynomial time domain solvent subtraction - Not Implemented
+    Least squares polynomial fit of y along its last axis, evaluated at
+    every point. Only points where mask is True are fitted.
     """
-    # From NMRPipe paper(appendix):
-    #
-    # when used with the argument -time, fits all data points to a polynomial,
-    # which is then subtracted from the original data.  It is intended to fit
-    # and subtract low-freqency solvent signal in the FID, a procedure that
-    # often causes less distortions than time-domain convolution methods.
-    # By default, a fourth-order polynomials is used.  For speed successive
-    # averages of regions are usually fit, rather than fitting all of the data.
-    #
-    # Algorithm
-    #
-    # 1. Calculate average of blocks
-    # 2. Fit these averages to polynomial (block parameters)
-    # 3. Back out "real" polynomial parameters from these block parameters
-    # 4. Subtract off the polynomial from data
-    raise NotImplementedError
+    x = np.linspace(-1, 1, y.shape[-1])     # scaled for conditioning
+    if mask is None:
+        coef = np.polynomial.polynomial.polyfit(x, y.T, order)
+    else:
+        coef = np.polynomial.polynomial.polyfit(x[mask], y[mask], order)
+    return np.polynomial.polynomial.polyval(x, coef)
 
 
-def poly_fd(data):
+def poly_td(data, order=4):
     """
-    Polynomial frequency domain baseline correction - Not Implemented
+    Polynomial time domain solvent subtraction.
+
+    Fits all points of each trace to a polynomial and subtracts it,
+    removing a low-frequency (solvent) signal from the FID, as described
+    for NMRPipe's POLY -time (Delaglio et al. JBNMR 1995 6 277-293).
+
+    Parameters
+    ----------
+    data : ndarray
+        Array of NMR data, time domain. Real and imaginary parts of complex
+        data are fitted together.
+    order : int, optional
+        Polynomial order.
+
+    Returns
+    -------
+    ndata : ndarray
+        NMR data with the polynomial subtracted along the last axis.
+
+    Notes
+    -----
+    All points are fitted directly; NMRPipe fits block averages for speed.
+
     """
-    # From NMRPipe paper (appendix):
-    #
-    # applies a polynomial baseline correction of the order specified by
-    # argument -ord via an automated base-line detection method when used
-    # with argument -auto.  The default is a forth-order polynomial. The
-    # automated base-line mode works as follows: a copy of a given vector is
-    # divided into a series of adjacent sections, typically eight points wide.
-    # The average value of each section is subtracted from all points in that
-    # section, to generate a 'centered' vector.  The intensities of the entire
-    # centered vector are sorted, and the standard deviation of the noise is
-    # estimated under the assumption that a given fraction (typically about
-    # 30%) of the smallest intensities belong to the base-line, and that the
-    # noise is normally distributed.  This noise estimate is multiplied by a
-    # constant, typically about 1.5, to yield a classification threshold.
-    # Then, each section in the centered vector is classified as base line only
-    # if its standard deviation does not exceed the threshold.  These
-    # classifications are used to correct the original vector.
-    #
-    # Algorithm
-    #
-    # 1. Divide into 'blocks'
-    # 2. Center each block and create centered vector
-    # 3. Calculate intensity (abs) of each centered vector
-    # 4. Sort intensities, lower 30% belong to baseline
-    # 5. Fit base line intensities to Normal distribution, gives estimation
-    #    of standard deviation (std) of noise
-    # 6. Classification threshold set to 1.5*std
-    # 7. Qualify each block in centered vector as baseline only
-    #    (its std < thres) or not (std > thres)
-    # 8. Fit baseline only points to polynomial and subtract off
-    raise NotImplementedError
+    data = np.asarray(data)
+    flat = data.reshape(-1, data.shape[-1])
+    return (flat - _poly_fit_eval(flat, order)).reshape(data.shape)
+
+
+def poly_fd(data, order=4, sw=8, frac=0.3, thres=1.5):
+    """
+    Polynomial frequency domain baseline correction with automatic
+    baseline detection.
+
+    Each trace is divided into adjacent sections of *sw* points and the
+    section means are subtracted to give a centered vector. The noise
+    standard deviation is estimated by assuming that the fraction *frac*
+    of the smallest centered intensities is normally distributed noise.
+    Sections whose standard deviation is below *thres* times that noise
+    estimate are taken as baseline, and a polynomial fitted to their
+    points is subtracted from the trace. This follows the automatic mode
+    of NMRPipe's POLY -auto (Delaglio et al. JBNMR 1995 6 277-293).
+
+    Parameters
+    ----------
+    data : ndarray
+        Array of NMR data, frequency domain. Baseline detection uses the
+        real part; complex data are fitted with the same baseline points.
+    order : int, optional
+        Polynomial order.
+    sw : int, optional
+        Section width in points.
+    frac : float, optional
+        Fraction of the smallest centered intensities used to estimate the
+        noise, between 0 and 1.
+    thres : float, optional
+        Multiple of the noise standard deviation below which a section is
+        classified as baseline.
+
+    Returns
+    -------
+    ndata : ndarray
+        NMR data with the polynomial baseline subtracted along the last
+        axis. Traces with fewer than order + 1 baseline points are returned
+        unchanged.
+
+    """
+    if not 0 < frac < 1:
+        raise ValueError("frac must be between 0 and 1")
+    data = np.asarray(data)
+    flat = data.reshape(-1, data.shape[-1])
+    out = flat.copy()
+    n = flat.shape[-1]
+    section = np.arange(n) // int(sw)
+    counts = np.bincount(section)
+    # half-normal quantile: |noise| <= sigma * k for a fraction frac
+    k = scipy.special.ndtri((1 + frac) / 2.)
+    for i, trace in enumerate(flat.real):
+        means = np.bincount(section, trace) / counts
+        centered = trace - means[section]
+        sigma = np.quantile(np.abs(centered), frac) / k
+        sec_std = np.sqrt(np.bincount(section, centered ** 2) / counts)
+        mask = (sec_std <= thres * sigma)[section]
+        if mask.sum() > order:
+            out[i] = flat[i] - _poly_fit_eval(flat[i], order, mask)
+    return out.reshape(data.shape)
