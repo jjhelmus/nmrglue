@@ -47,6 +47,7 @@ setup(
         'nmrglue.fileio',
         'nmrglue.fileio.tests',
         'nmrglue.process',
+        'nmrglue.process.tests',
         'nmrglue.process.nmrtxt',
         'nmrglue.util'],
     include_package_data=True,
