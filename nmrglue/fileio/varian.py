@@ -69,7 +69,50 @@ def guess_udic(dic, data):
     for i in range(data.ndim):
         udic[i]["size"] = data.shape[i]
 
+    procpar = dic.get("procpar", {})
+    # indirect dimensions use suffixed names: sw1, sw2, ...
+    for i in range(data.ndim - 1):
+        sw = _procpar_float(procpar, "sw" + str(data.ndim - 1 - i))
+        if sw:
+            udic[i]["sw"] = sw
+    # obs and car are only set for the direct dimension: the indirect
+    # nucleus channel depends on the pulse sequence, and reffrq/reffrqN
+    # hold whatever the last setref used, often another nucleus.
+    _add_direct_axis_to_udic(udic[data.ndim - 1], procpar)
     return udic
+
+
+def _procpar_float(procpar, name):
+    """ Return a procpar parameter as a float, None if missing or invalid."""
+    try:
+        return float(procpar[name]["values"][0])
+    except (KeyError, IndexError, ValueError):
+        return None
+
+
+def _add_direct_axis_to_udic(adic, procpar):
+    """
+    Set sw, car, obs and label of the direct dimension from procpar.
+
+    VnmrJ places the chemical shift of a point at its distance in Hz from
+    the right edge of the spectrum, minus rfl, plus rfp. The center of the
+    spectrum is sw/2 from the right edge, so car (Hz from 0 ppm) is
+    sw / 2 - rfl + rfp, and the 0 ppm reference frequency obs is
+    sfrq - car / 1e6.
+    """
+    if "tn" in procpar:
+        adic["label"] = procpar["tn"]["values"][0]
+    sw = _procpar_float(procpar, "sw")
+    if not sw:
+        return
+    adic["sw"] = sw
+    sfrq = _procpar_float(procpar, "sfrq")
+    if not sfrq:
+        return
+    rfl = _procpar_float(procpar, "rfl") or 0.0
+    rfp = _procpar_float(procpar, "rfp") or 0.0
+    adic["car"] = sw / 2. - rfl + rfp
+    adic["obs"] = sfrq - adic["car"] / 1e6
 
 
 def create_dic(udic):
