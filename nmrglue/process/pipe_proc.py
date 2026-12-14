@@ -2928,7 +2928,7 @@ def smo(dic, data, n=1, center=False):
     return dic, a
 
 
-def zd(dic, data, wide=1.0, x0=1.0, slope=0, func=0, g=1):
+def zd(dic, data, wide=1, x0=1.0, slope=0, func=0, g=1):
     """
     Zero diagonal band.
 
@@ -2969,6 +2969,8 @@ def zd(dic, data, wide=1.0, x0=1.0, slope=0, func=0, g=1):
         sw2 = dic[fn2 + "SW"]
         slope = data.shape[-1] * sw1 / (data.shape[0] * sw2)
 
+    # NMRPipe rounds fractional half-widths to the nearest point, with ties going up.
+    wide = int(np.floor(wide + 0.5))
     if func == 0:
         data = p.zd_boxcar(data, wide, x0 - 1, slope)
     elif func == 1:
