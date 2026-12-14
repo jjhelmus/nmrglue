@@ -1,14 +1,127 @@
 """ Unit tests for nmrglue/fileio/bruker.py module """
 
 import os
-
-import numpy as np
-import nmrglue as ng
 import shutil
 import tempfile
 
+import numpy as np
+import nmrglue as ng
+import pytest
+
 # Test data.
 DATA_DIR = os.path.join(os.path.dirname(__file__), 'bruker_test_data')
+
+
+def _make_2d_dic(indirect_dic):
+    """Return minimal Bruker parameters for a 2D dataset."""
+    return {
+        'acqus': {
+            'AQ_mod': 3,
+            'NUC1': '1H',
+            'O1': 0.0,
+            'SFO1': 400.0,
+            'SW_h': 10000.0,
+        },
+        'procs': {'SF': 400.0},
+        **indirect_dic,
+    }
+
+
+@pytest.mark.parametrize('fnmode', [1, 2])
+def test_guess_udic_magnitude_indirect_dimension(fnmode):
+    """QF and QSEC indirect dimensions are real, not complex."""
+    dic = _make_2d_dic({
+        'acqu2s': {
+            'FnMODE': fnmode,
+            'NUC1': '1H',
+            'SFO1': 400.0,
+            'SW': 10.0,
+        },
+        'proc2s': {'SF': 400.0},
+    })
+    data = np.zeros((40, 128), dtype=np.complex128)
+
+    udic = ng.bruker.guess_udic(dic, data)
+    converter = ng.convert.converter()
+    converter.from_bruker(dic, data)
+    pipe_dic, pipe_data = converter.to_pipe()
+    _, transposed = ng.pipe_proc.tp(pipe_dic.copy(), pipe_data)
+
+    assert udic[0]['encoding'] == 'magnitude'
+    assert udic[0]['complex'] is False
+    assert pipe_dic['FDF2QUADFLAG'] == 0.0
+    assert pipe_dic['FDF1QUADFLAG'] == 1.0
+    assert transposed.shape == (128, 40)
+
+
+@pytest.mark.parametrize('mc2', [0, 1])
+def test_guess_udic_magnitude_indirect_dimension_from_proc_params(mc2):
+    """Processed QF and QSEC indirect dimensions are real, not complex."""
+    dic = _make_2d_dic({
+        'proc2s': {
+            'AXNUC': '1H',
+            'MC2': mc2,
+            'OFFSET': 0.0,
+            'SF': 400.0,
+            'SW_p': 4000.0,
+        },
+    })
+    data = np.zeros((40, 128), dtype=np.complex128)
+
+    udic = ng.bruker.guess_udic(dic, data)
+
+    assert udic[0]['encoding'] == 'magnitude'
+    assert udic[0]['complex'] is False
+
+@pytest.mark.parametrize('shape, storage_dtype, isfloat', [
+    ((4,), '<i4', False),
+    ((4,), '<f8', True),
+    ((2, 4), '<i4', False),
+    (np.array([2, 3, 4]), '<i4', False),
+])
+def test_read_lowmem_complex_traces(tmp_path, shape, storage_dtype, isfloat):
+    stored = np.arange(2 * np.prod(shape), dtype=storage_dtype)
+    filename = 'fid' if len(shape) == 1 else 'ser'
+    (tmp_path / filename).write_bytes(stored.tobytes())
+    expected = (stored[::2] + 1j * stored[1::2]).reshape(shape)
+
+    _, data = ng.bruker.read_lowmem(
+        str(tmp_path), shape=shape, cplex=True, big=False, isfloat=isfloat,
+        read_pulseprogram=False, read_acqus=False, read_procs=False,
+    )
+
+    assert data.shape == expected.shape
+    np.testing.assert_array_equal(data[:], expected)
+    np.testing.assert_array_equal(data[..., :2], expected[..., :2])
+    np.testing.assert_array_equal(data[..., ::-2], expected[..., ::-2])
+
+
+@pytest.mark.parametrize('big', [False, True])
+@pytest.mark.parametrize('cplex', [False, True])
+@pytest.mark.parametrize('isfloat', [False, True])
+def test_read_lowmem_trace_offsets(tmp_path, big, cplex, isfloat):
+    real = np.arange(12, dtype=np.int32).reshape(3, 4)
+    imag = -real - 1
+    if isfloat:
+        real = real + 0.25
+        imag = imag - 0.5
+
+    byte_order = '>' if big else '<'
+    storage_dtype = byte_order + ('f8' if isfloat else 'i4')
+    stored = np.stack((real, imag), axis=-1) if cplex else real
+    (tmp_path / 'ser').write_bytes(stored.astype(storage_dtype).tobytes())
+    expected = real + 1j * imag if cplex else real
+    _, data = ng.bruker.read_lowmem(
+        str(tmp_path), shape=expected.shape, cplex=cplex, big=big,
+        isfloat=isfloat, read_pulseprogram=False, read_acqus=False,
+        read_procs=False,
+    )
+
+    assert data.shape == expected.shape
+    assert data.dtype == expected.dtype
+    np.testing.assert_array_equal(data[:], expected)
+    np.testing.assert_array_equal(data[1:, ::-2], expected[1:, ::-2])
+
 
 def test_read_pdata():
     """Reading processed bruker 1D data"""
