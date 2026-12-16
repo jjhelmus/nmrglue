@@ -453,7 +453,7 @@ class voigt_sigmagamma(location_2params):
         return (c, fwhm / 2.35482004503 * 0.5, fwhm * 0.5 * 0.5)
 
     def pnames(self, M):
-        return ("x0", "fwhm_gauss", "fwhm_lorentz")
+        return ("x0", "sigma", "gamma")
 
 
 class pvoigt_fwhm(location_2params):
@@ -597,7 +597,7 @@ def center_fwhm_bymoments(signal):
 
     # mu (the center) is the first over the zeroth moment
     mu = m1 / m0
-    # sigma (the variance) is  sqrt( abs(m2)-mu**2)
-    sigma = np.sqrt(np.abs(m2) - mu ** 2)
+    # sigma (the standard deviation) is sqrt(m2 / m0 - mu**2)
+    sigma = np.sqrt(m2 / m0 - mu ** 2)
 
     return mu, sigma * 2.3548
