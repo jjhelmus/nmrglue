@@ -174,3 +174,41 @@ def test_4d_lowmem():
     assert np.abs(data[3, 10, 11, 18].real - 51.81) <= 0.01
     assert np.abs(data[3, 10, 11, 18].imag - 16.01) <= 0.01
     lowmem_fid_write_readback(dic, data, (8, 12, 16, 1400), 'r')
+
+
+def _procpar(**params):
+    return {k: {"values": [str(v)]} for k, v in params.items()}
+
+
+def test_guess_udic_referencing():
+    """ guess_udic reads sw, obs and car (rfl/rfp referencing), #21, #221 """
+    data = np.zeros((4, 1000), dtype="complex64")
+    # reference peak 1000 Hz from the right edge set to 0.5 ppm (200 Hz).
+    # reffrq is the 15N frequency left by setref, as in agilent_2d: ignored
+    dic = {"procpar": _procpar(sw=8000.0, sfrq=400.0, rfl=1000.0, rfp=200.0,
+                               reffrq=40.5, tn="H1", sw1=2000.0,
+                               reffrq1=40.5, rfl1=500.0, rfp1=0.0)}
+    udic = ng.varian.guess_udic(dic, data)
+
+    direct = udic[1]
+    assert direct["sw"] == 8000.0
+    assert direct["car"] == 8000.0 / 2 - 1000.0 + 200.0
+    assert direct["obs"] == 400.0 - direct["car"] / 1e6
+    assert direct["label"] == "H1"
+    # right edge sits 1000 Hz below the 0.5 ppm reference peak
+    uc = ng.fileiobase.uc_from_udic(udic)
+    assert abs(uc.ppm(uc._size) - (200.0 - 1000.0) / direct["obs"]) < 1e-9
+
+    # indirect: only sw, the channel frequency is not known reliably
+    blank = ng.fileiobase.create_blank_udic(2)[0]
+    assert udic[0]["sw"] == 2000.0
+    assert udic[0]["obs"] == blank["obs"]
+    assert udic[0]["car"] == blank["car"]
+
+
+def test_guess_udic_without_procpar():
+    """ without procpar the blank defaults are kept """
+    data = np.zeros(10, dtype="complex64")
+    blank = ng.fileiobase.create_blank_udic(1)
+    blank[0]["size"] = 10
+    assert ng.varian.guess_udic({}, data) == blank
