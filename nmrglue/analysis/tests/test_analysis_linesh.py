@@ -32,3 +32,21 @@ def test_fit_spectrum():
     params_best, amp_best, iers = ng.linesh.fit_spectrum(
         _bb, lineshapes, params, amps, bounds, ampbounds, centers,
         rIDs, box_width, error_flag, verb=False)
+
+
+def test_fit_NDregion_error_flag():
+    """ error_flag=True returns parameter errors (crashed on numpy 2) """
+    yy, xx = np.mgrid[0:30, 0:40]
+    noise = np.random.default_rng(0).normal(0, 0.3, (30, 40))
+    region = 50 * np.exp(-((xx - 18.3) ** 2 / (2 * 2.1 ** 2)) -
+                         ((yy - 14.7) ** 2 / (2 * 1.6 ** 2))) + noise
+    params, amps, p_err, amp_err, ier = ng.linesh.fit_NDregion(
+        region, ["g", "g"], [[(14, 2), (17, 2)]], [40],
+        bounds=[[((0, 30), (0.5, 5)), ((0, 40), (0.5, 5))]],
+        ampbounds=[(0, 200)], error_flag=True)
+    assert ier in (1, 2, 3, 4)
+    (y0, _), (x0, _) = params[0]
+    assert abs(y0 - 14.7) < 0.05 and abs(x0 - 18.3) < 0.05
+    errs = np.array(p_err[0]).ravel()
+    assert np.all(np.isfinite(errs)) and np.all(errs > 0)
+    assert 0 < amp_err[0] < 1

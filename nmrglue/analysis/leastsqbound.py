@@ -1,16 +1,9 @@
 """Constrained multivariate least-squares optimization"""
 
-import warnings
-
-from numpy import array, take, eye, triu, transpose, dot
+from numpy import array, take, outer
 from numpy import empty_like, sqrt, cos, sin, arcsin
 
-try:
-    from scipy.optimize.minpack import _check_func
-except ImportError:
-    from scipy.optimize._minpack_py import _check_func
-
-from scipy.optimize import _minpack, leastsq
+from scipy.optimize import leastsq
 
 
 def _internal2external_grad(xi, bounds):
@@ -249,94 +242,34 @@ def leastsqbound(func, x0, args=(), bounds=None, Dfun=None, full_output=0,
     e2i = _external2internal_func(bounds)
 
     x0 = array(x0, ndmin=1)
-    i0 = e2i(x0)
-    n = len(x0)
-    if len(bounds) != n:
+    if len(bounds) != len(x0):
         raise ValueError('length of x0 != length of bounds')
+    i0 = e2i(x0)
     if not isinstance(args, tuple):
         args = (args,)
-    m = _check_func('leastsq', 'func', func, x0, args, n)[0][0]
-    if n > m:
-        raise TypeError(f'Improper input: N={n} must not exceed M={m}')
 
-    # define a wrapped func which accept internal parameters, converts them
-    # to external parameters and calls func
+    # wrapped func and Dfun which accept internal parameters, convert them
+    # to external parameters and call func/Dfun. The Jacobian is converted
+    # to the internal parameters with the chain rule.
     def wfunc(x, *args):
         return func(i2e(x), *args)
 
-    if Dfun is None:
-        if (maxfev == 0):
-            maxfev = 200 * (n + 1)
-        retval = _minpack._lmdif(wfunc, i0, args, full_output, ftol, xtol,
-                                 gtol, maxfev, epsfcn, factor, diag)
-    else:
-        if col_deriv:
-            _check_func('leastsq', 'Dfun', Dfun, x0, args, n, (n, m))
-        else:
-            _check_func('leastsq', 'Dfun', Dfun, x0, args, n, (m, n))
-        if (maxfev == 0):
-            maxfev = 100 * (n + 1)
+    def wDfun(x, *args):
+        grad = _internal2external_grad(x, bounds)
+        jac = array(Dfun(i2e(x), *args))
+        return (jac.T * grad).T if col_deriv else jac * grad
 
-        def wDfun(x, *args):  # wrapped Dfun
-            return Dfun(i2e(x), *args)
+    retval = leastsq(wfunc, i0, args, None if Dfun is None else wDfun,
+                     full_output, col_deriv, ftol,
+                     xtol, gtol, maxfev, epsfcn, factor, diag)
 
-        retval = _minpack._lmder(
-            func, wDfun, i0, args, full_output, col_deriv, ftol, xtol, gtol,
-            maxfev, factor, diag)
+    if not full_output:
+        return (i2e(retval[0]), retval[1])
 
-    errors = {0: ["Improper input parameters.", TypeError],
-              1: ["Both actual and predicted relative reductions "
-                  "in the sum of squares\n  are at most %f" % ftol, None],
-              2: ["The relative error between two consecutive "
-                  "iterates is at most %f" % xtol, None],
-              3: ["Both actual and predicted relative reductions in "
-                  "the sum of squares\n  are at most %f and the "
-                  "relative error between two consecutive "
-                  "iterates is at \n  most %f" % (ftol, xtol), None],
-              4: ["The cosine of the angle between func(x) and any "
-                  "column of the\n  Jacobian is at most %f in "
-                  "absolute value" % gtol, None],
-              5: ["Number of calls to function has reached "
-                  "maxfev = %d." % maxfev, ValueError],
-              6: ["ftol=%f is too small, no further reduction in the sum "
-                  "of squares\n  is possible.""" % ftol, ValueError],
-              7: ["xtol=%f is too small, no further improvement in the "
-                  "approximate\n  solution is possible." % xtol, ValueError],
-              8: ["gtol=%f is too small, func(x) is orthogonal to the "
-                  "columns of\n  the Jacobian to machine "
-                  "precision." % gtol, ValueError],
-              'unknown': ["Unknown error.", TypeError]}
-
-    info = retval[-1]    # The FORTRAN return value
-
-    if (info not in [1, 2, 3, 4] and not full_output):
-        if info in [5, 6, 7, 8]:
-            warnings.warn(errors[info][0], RuntimeWarning)
-        else:
-            try:
-                raise errors[info][1](errors[info][0])
-            except KeyError:
-                raise errors['unknown'][1](errors['unknown'][0])
-
-    mesg = errors[info][0]
-    x = i2e(retval[0])  # internal params to external params
-
-    if full_output:
-        # convert fjac from internal params to external
-        grad = _internal2external_grad(retval[0], bounds)
-        retval[1]['fjac'] = (retval[1]['fjac'].T / take(grad,
-                             retval[1]['ipvt'] - 1)).T
-        cov_x = None
-        if info in [1, 2, 3, 4]:
-            from numpy.dual import inv
-            from numpy.linalg import LinAlgError
-            perm = take(eye(n), retval[1]['ipvt'] - 1, 0)
-            r = triu(transpose(retval[1]['fjac'])[:n, :])
-            R = dot(r, perm)
-            try:
-                cov_x = inv(dot(transpose(R), R))
-            except (LinAlgError, ValueError):
-                pass
-        return (x, cov_x) + retval[1:-1] + (mesg, info)
-    else:
-        return (x, info)
+    xi, cov_xi, infodict, mesg, info = retval
+    # convert fjac and cov_x from internal params to external
+    grad = _internal2external_grad(xi, bounds)
+    infodict['fjac'] = (infodict['fjac'].T /
+                        take(grad, infodict['ipvt'] - 1)).T
+    cov_x = None if cov_xi is None else cov_xi * outer(grad, grad)
+    return (i2e(xi), cov_x, infodict, mesg, info)
