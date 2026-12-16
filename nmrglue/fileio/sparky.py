@@ -744,10 +744,16 @@ class SparkySaveParser(HTMLParser):
 
         """
 
-        data = data.split("\n")
+        # added: remove empty data elements because they 
+        #        will trip up later peaklist handling
+        data = [i for i in data.split("\n") if not i=='']
+        
         p = [i for i, word in enumerate(data) if word == "type peak"]
-        peaklist = [data[p[i]: p[i+1]] for i in range(len(p)-1)]
-
+        
+        # this line misses the last peak 
+        #peaklist = [data[p[i]: p[i+1]] for i in range(len(p)-1)]
+        peaklist = [data[a:b] for a, b in zip(p, p[1:] + [len(data)])]
+        
         dic = {}
         for peak in peaklist:
             d = self._parse_peak(peak)
