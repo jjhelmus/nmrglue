@@ -10,6 +10,7 @@ import scipy.signal
 from scipy.interpolate import InterpolatedUnivariateSpline
 from itertools import groupby
 from operator import itemgetter
+from scipy.linalg import solveh_banded
 
 
 # Linear (First order) baseline correction
@@ -298,6 +299,68 @@ def _get_temp_baseline(data, s_start, s_end, w):
 
 def _smooth(r, w):
     return scipy.signal.medfilt(r, (2 * w + 1))
+
+
+# Asymmetric least squares baseline
+def als(data, lam=1e6, p=0.01, niter=10):
+    """
+    Asymmetric least squares baseline correction.
+
+    A Whittaker smoother is fitted to each trace with weights that are
+    updated so that points above the baseline (peaks) get weight *p* and
+    points below it get weight 1 - p. Algorithm described in: Eilers and
+    Boelens, Baseline Correction with Asymmetric Least Squares Smoothing,
+    2005.
+
+    Parameters
+    ----------
+    data : ndarray
+        Array of NMR data, frequency domain with positive peaks. Correction
+        is applied along the last axis. For complex data the baseline is
+        estimated from and subtracted from the real part only.
+    lam : float, optional
+        Smoothness, larger values give a stiffer baseline. Suitable values
+        grow with the number of points, typically 1e4 to 1e9.
+    p : float, optional
+        Asymmetry, weight of points above the baseline, between 0 and 1.
+        Typically 0.001 to 0.05; smaller values push the baseline further
+        below the noise.
+    niter : int, optional
+        Number of weight update iterations.
+
+    Returns
+    -------
+    ndata : ndarray
+        NMR data with the baseline subtracted.
+
+    """
+    if not 0 < p < 1:
+        raise ValueError("p must be between 0 and 1")
+    if lam <= 0:
+        raise ValueError("lam must be positive")
+    data = np.asarray(data)
+    flat = data.reshape(-1, data.shape[-1])
+    n = flat.shape[-1]
+    # upper banded form (scipy.linalg.solveh_banded) of lam * D.T @ D,
+    # D the second difference matrix: interior rows are [1 -4 6 -4 1]
+    ab = np.zeros((3, n))
+    ab[0, 2:] = 1
+    ab[1, 1:] = -4
+    ab[1, [1, -1]] = -2
+    ab[2] = 6
+    ab[2, [0, -1]] = 1
+    ab[2, [1, -2]] = 5
+    ab *= lam
+    out = flat.copy()
+    for i, y in enumerate(flat.real):
+        w = np.ones(n)
+        for _ in range(niter):
+            band = ab.copy()
+            band[2] += w
+            z = solveh_banded(band, w * y)
+            w = np.where(y > z, p, 1 - p)
+        out[i] = flat[i] - z
+    return out.reshape(data.shape)
 
 
 # Solvent Filter
