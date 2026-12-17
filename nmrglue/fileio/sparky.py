@@ -803,22 +803,22 @@ class SparkySaveParser(HTMLParser):
         elif self.curtag not in self.curdict.keys():
 
             # all the files that are read in a split at the newline character
-            if (self.curtag is None) and (self.curdict == self.spectrum):
+            if (self.curtag is None) and (self.curdict is self.spectrum):
                 dic = self._parse_info(data.split("\n"),)
                 for k, v in dic.items():
                     self.curdict[k] = v
 
-            elif (self.curtag is None) and (self.curdict == self.user):
+            elif (self.curtag is None) and (self.curdict is self.user):
                 dic = self._parse_info(data.split("\n"), "user")
                 for k, v in dic.items():
                     self.curdict[k] = v
 
-            elif (self.curtag is None) and (self.curdict == self.view[self.viewnum]):
+            elif (self.curtag is None) and (self.curdict is self.view.get(self.viewnum)):
                 dic = self._parse_info(data.split("\n"),)
                 for k, v in dic.items():
                     self.curdict[k] = v
 
-            elif (self.curtag is None) and (self.curdict == self.ornament):
+            elif (self.curtag is None) and (self.curdict is self.ornament):
                 self.ornament = self._parse_ornaments(data)
 
             else:
