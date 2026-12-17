@@ -614,13 +614,16 @@ class SparkySaveParser(HTMLParser):
 
     """
 
-    # main dictionaries to parse data into
-    user, spectrum, view, ornament = {}, {}, {}, {}
+    def __init__(self):
+        super().__init__()
+        # main dictionaries to parse data into: created per parser, so that
+        # every file gets its own results
+        self.user, self.spectrum, self.view, self.ornament = {}, {}, {}, {}
 
-    # tracker if there are multiple views
-    viewnum = -1
+        # tracker if there are multiple views
+        self.viewnum = -1
 
-    curtag, curdict = None, None
+        self.curtag, self.curdict = None, None
 
     def _parse_info(self, string, dtype=None):
         """
@@ -682,7 +685,7 @@ class SparkySaveParser(HTMLParser):
         ]
 
         """
-        label_pos = [i for i, word in enumerate(peak) if word in "[]"]
+        label_pos = [i for i, word in enumerate(peak) if word in ("[","]")]
 
         # see if label exists and split things up
         # according to label position
@@ -744,10 +747,16 @@ class SparkySaveParser(HTMLParser):
 
         """
 
-        data = data.split("\n")
+        # added: remove empty data elements because they 
+        #        will trip up later peaklist handling
+        data = [i for i in data.split("\n") if not i=='']
+        
         p = [i for i, word in enumerate(data) if word == "type peak"]
-        peaklist = [data[p[i]: p[i+1]] for i in range(len(p)-1)]
-
+        
+        # this line misses the last peak 
+        #peaklist = [data[p[i]: p[i+1]] for i in range(len(p)-1)]
+        peaklist = [data[a:b] for a, b in zip(p, p[1:] + [len(data)])]
+        
         dic = {}
         for peak in peaklist:
             d = self._parse_peak(peak)
@@ -794,22 +803,22 @@ class SparkySaveParser(HTMLParser):
         elif self.curtag not in self.curdict.keys():
 
             # all the files that are read in a split at the newline character
-            if (self.curtag is None) and (self.curdict == self.spectrum):
+            if (self.curtag is None) and (self.curdict is self.spectrum):
                 dic = self._parse_info(data.split("\n"),)
                 for k, v in dic.items():
                     self.curdict[k] = v
 
-            elif (self.curtag is None) and (self.curdict == self.user):
+            elif (self.curtag is None) and (self.curdict is self.user):
                 dic = self._parse_info(data.split("\n"), "user")
                 for k, v in dic.items():
                     self.curdict[k] = v
 
-            elif (self.curtag is None) and (self.curdict == self.view[self.viewnum]):
+            elif (self.curtag is None) and (self.curdict is self.view.get(self.viewnum)):
                 dic = self._parse_info(data.split("\n"),)
                 for k, v in dic.items():
                     self.curdict[k] = v
 
-            elif (self.curtag is None) and (self.curdict == self.ornament):
+            elif (self.curtag is None) and (self.curdict is self.ornament):
                 self.ornament = self._parse_ornaments(data)
 
             else:
