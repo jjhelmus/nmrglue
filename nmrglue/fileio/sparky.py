@@ -614,13 +614,16 @@ class SparkySaveParser(HTMLParser):
 
     """
 
-    # main dictionaries to parse data into
-    user, spectrum, view, ornament = {}, {}, {}, {}
+    def __init__(self):
+        super().__init__()
+        # main dictionaries to parse data into: created per parser, so that
+        # every file gets its own results
+        self.user, self.spectrum, self.view, self.ornament = {}, {}, {}, {}
 
-    # tracker if there are multiple views
-    viewnum = -1
+        # tracker if there are multiple views
+        self.viewnum = -1
 
-    curtag, curdict = None, None
+        self.curtag, self.curdict = None, None
 
     def _parse_info(self, string, dtype=None):
         """
@@ -682,7 +685,7 @@ class SparkySaveParser(HTMLParser):
         ]
 
         """
-        label_pos = [i for i, word in enumerate(peak) if word in "[]"]
+        label_pos = [i for i, word in enumerate(peak) if word in ("[","]")]
 
         # see if label exists and split things up
         # according to label position
