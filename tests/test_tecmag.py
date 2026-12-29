@@ -64,6 +64,7 @@ def _build_minimal_tnt(table_pairs=(), n_points=8, n_records=4):
     tmag_arr[0]['sw'][0]      = 20000.0
     tmag_arr[0]['dwell'][0]   = 1.0 / 40000.0
     tmag_arr[0]['ob_freq'][0] = 21.31
+    tmag_arr[0]['ref_freq'] = 125.0
     tmag_payload = tmag_arr.tobytes()
 
     # DATA — zeros, complex64
@@ -157,7 +158,11 @@ def test_guess_udic_basic(tmp_path):
     assert udic[0]['size'] == 8
     assert udic[0]['sw']   == 40000.0
     assert_allclose(udic[0]['sw'], 1.0 / dic['dwell'][0])
-    assert_allclose(udic[0]['obs'], 21.31 * 1e6)
+    assert_allclose(udic[0]['obs'], 21.31)
+    assert_allclose(udic[0]['ref'], 21.310125)
+    assert_allclose(udic[0]['car'], -125.0)
+    uc = ng.fileiobase.uc_from_udic(udic, dim=0)
+    assert_allclose(uc.hz(data.shape[0] // 2), -dic['ref_freq'])
 
 
 # =============================================================================
