@@ -5,6 +5,7 @@ import tempfile
 import glob
 
 from numpy.testing import assert_array_equal
+import pytest
 import nmrglue as ng
 
 # NMRPipe files being tested, these are created by the script:
@@ -107,6 +108,36 @@ def test_1d_ext():
     assert data[1].real == 2.
     check_simple_roundtrip(dic, data)
     check_ppm_limits(dic, data, 0, [130.25, 86.50])
+
+
+@pytest.mark.parametrize(
+    "x1, xn, options, expected",
+    [
+        (5, 20, {}, slice(4, 16)),
+        (18, 20, {}, slice(15, 16)),
+        (9, 20, {"pow2": True}, slice(8, 16)),
+        (9, 20, {"round": 32}, slice(0, 16)),
+        (5, 12, {"round": 8}, slice(4, 12)),
+    ],
+)
+def test_ext_clips_x_before_rounding(x1, xn, options, expected):
+    dic, data = ng.pipe.read(NMRPIPE_1D_FREQ)
+    cropped_dic, cropped_data = ng.pipe_proc.ext(dic, data, x1=x1, xn=xn, **options)
+
+    assert_array_equal(cropped_data, data[expected])
+    assert cropped_dic["FDSIZE"] == len(cropped_data)
+    assert cropped_dic["FDF2X1"] == expected.start + 1
+    assert cropped_dic["FDF2XN"] == expected.stop
+
+
+def test_ext_clips_x_without_changing_y():
+    dic, data = ng.pipe.read(NMRPIPE_2D_FREQ)
+    orig_y = dic["FDSPECNUM"], dic["FDSLICECOUNT"]
+    cropped_dic, cropped_data = ng.pipe_proc.ext(dic, data, x1=4, xn=12, sw=False)
+
+    assert_array_equal(cropped_data, data[:, 3:])
+    assert cropped_dic["FDSIZE"] == cropped_data.shape[-1]
+    assert (cropped_dic["FDSPECNUM"], cropped_dic["FDSLICECOUNT"]) == orig_y
 
 
 def test_2d_time():

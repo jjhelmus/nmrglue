@@ -1963,16 +1963,17 @@ def ext(dic, data, x1="default", xn="default", y1="default", yn="default",
     if data.ndim == 2:
         old_y = float(data.shape[0])
 
-    # slice find limits
+    # Clip the requested X coordinates to the upper end before rounding the
+    # width. Otherwise a request beyond the end shifts the start to the left.
     if x1 == "default":
         x_min = 0
     else:
-        x_min = np.round(x1) - 1
+        x_min = min(np.round(x1), data.shape[-1]) - 1
 
     if xn == "default":
         x_max = data.shape[-1]
     else:
-        x_max = np.round(xn)
+        x_max = min(np.round(xn), data.shape[-1])
 
     if left:
         x_min = 0
@@ -2002,7 +2003,7 @@ def ext(dic, data, x1="default", xn="default", y1="default", yn="default",
         x_min = 0.0
 
     if x_max > data.shape[-1]:
-        x_min = x_min - (x_max - data.shape[-1])
+        x_min = max(0.0, x_min - (x_max - data.shape[-1]))
         x_max = data.shape[-1]
 
     if data.ndim == 2:  # 2D array so we also have to modify y
