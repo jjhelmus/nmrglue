@@ -625,7 +625,21 @@ def sim_NDregion(shape, lineshapes, params, amps):
     # print("ls_classes",ls_classes)
     # print("n_peaks",n_peaks)
 
-    return s_NDregion(p, shape, ls_classes, n_peaks)
+    if not n_peaks:
+        return np.zeros(shape)
+    if ndim == 1:
+        # The blocked contraction is not faster than s_NDregion for a
+        # single dimension, so keep the original path there.
+        return s_NDregion(p, shape, ls_classes, n_peaks)
+    amps = p[:n_peaks]
+    rest = p[n_peaks:]
+    params = []
+    for _ in range(n_peaks):
+        params.append([])
+        for j in range(ndim):
+            k = dim_nparam[j]
+            params[-1].append(tuple(rest[:k])); rest = rest[k:]
+    return sim_NDregion_fast(shape, ls_classes, params, amps)
 
 
 def make_slist(l, t_sizes):
@@ -729,6 +743,71 @@ def s_NDregion(p, shape, ls_classes, n_peaks):
         r = r + s_single_NDregion([A] + curr_p, shape, ls_classes)
 
     return r
+
+
+def sim_NDregion_fast(shape, lineshapes, params, amps, max_block=4000000):
+    """
+    Simulate an N-dimensional region with one or more peaks.
+
+    This is a faster implementation of s_NDregion: each peak is
+    built from its one-dimensional lineshapes and summed as a tensor
+    contraction, in blocks bounded by ``max_block`` intermediate elements.
+    The result is the same sum as s_NDregion.
+
+    Contributed by Woonghee Lee of the POKY Team, 2026-11-05.
+
+    Parameters
+    ----------
+    shape : tuple of ints
+        Shape of region.
+    lineshapes : list
+        List of lineshapes by label (str) or a lineshape class.
+    params : list
+        P-length list (P is the number of peaks in region) of N-length lists
+        of tuples where each tuple is lineshape parameters for a given
+        peak and dimension.
+    amps : list
+        P-length of peak amplitudes.
+    max_block : int, optional
+        Maximum number of intermediate elements in one block.
+
+    Returns
+    -------
+    sim : ndarray with shape, shape.
+        Simulated region.
+
+    """
+    from nmrglue.analysis.lineshapes1d import ls_str2class
+    shape = tuple(int(n) for n in shape)
+    ndim = len(shape)
+    classes = [ls_str2class(l) if isinstance(l, str) else l for l in lineshapes]
+    if len(classes) != ndim:
+        raise ValueError("Incorrect number of lineshapes provided")
+    for i, param in enumerate(params):
+        if len(param) != ndim:
+            raise ValueError("Incorrect number of parameters for peak %i" % (i,))
+        for j, dim_param in enumerate(param):
+            if len(dim_param) != classes[j].nparam(shape[j]):
+                raise ValueError("Incorrect number of parameters in peak %i dimension %i" % (i, j))
+    if len(amps) != len(params):
+        raise ValueError("Incorrect number of amplitudes provided")
+    out = np.zeros((int(np.prod(shape[:-1])), shape[-1]))
+    if not params:
+        return out.reshape(shape)
+    rows = [np.array([np.asarray(cls.sim(n, list(p[d])), dtype=float) for p in params])
+            for d, (n, cls) in enumerate(zip(shape, classes))]
+    amp = np.asarray(amps, dtype=float)
+    step = max(1, max_block // max(out.shape[0], 1))
+    for s0 in range(0, len(params), step):
+        blk = slice(s0, s0 + step)
+        if ndim == 1:
+            out[0] += amp[blk] @ rows[0][blk]
+            continue
+        m = amp[blk, None] * rows[0][blk]
+        for d in range(1, ndim - 1):
+            m = (m[:, :, None] * rows[d][blk][:, None, :]).reshape(m.shape[0], -1)
+        out += m.T @ rows[-1][blk]
+    return out.reshape(shape)
 
 
 def s_single_NDregion(p, shape, ls_classes):
